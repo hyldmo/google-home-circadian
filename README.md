@@ -8,7 +8,7 @@ Build smooth light automations for the [Google Home Script Editor](https://home.
 
 - **Presets:** _Evening wind-down_ (daylight to red, 17:00 to 23:00) and _Sunrise wake-up_ (2200K at 1% to 5000K at 100%, 06:30 to 07:00 on weekdays). A preset sets all keyframes and settings.
 - **Keyframes:** color in Kelvin, hex RGB or a Google Home named color, plus brightness. Start and end follow the schedule. The keyframes between them scale when you change the range.
-- **Steps:** 10, 30, 60, 120, 360 or a custom number, spread evenly over the range (at most one per minute). Linear, ease in-out or exponential dimming.
+- **Steps:** 10, 30, 60, 120, 360 or a custom number, spread evenly over the range (at most one per second). Linear, ease in-out or exponential dimming.
 - **YAML format:**
   - _One automation per step:_ each step has its own `time.schedule` starter. The optional `device.state.OnOff` condition is checked at every step.
   - _Single run with delays:_ one starter, then `time.delay` between steps.

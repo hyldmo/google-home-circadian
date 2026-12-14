@@ -18,11 +18,11 @@ describe('buildYaml', () => {
 		)
 		expect(yaml).not.toContain('condition:')
 		expect(yaml.match(/type: time\.schedule/g)).toHaveLength(1)
-		expect(yaml.match(/ {4}- type: time\.delay\n {6}for: 1min/g)).toHaveLength(30)
+		expect(yaml.match(/ {4}- type: time\.delay\n {6}for: 1min\n/g)).toHaveLength(30)
 		expect(yaml).toContain(
-			'    # +0 min\n    - type: device.command.BrightnessAbsolute\n      devices: Ceiling Light - Bedroom\n      brightness: 1\n    - type: device.command.ColorAbsolute\n      devices: Ceiling Light - Bedroom\n      color:\n        temperature: 2200K\n'
+			'    # +0min\n    - type: device.command.BrightnessAbsolute\n      devices: Ceiling Light - Bedroom\n      brightness: 1\n    - type: device.command.ColorAbsolute\n      devices: Ceiling Light - Bedroom\n      color:\n        temperature: 2200K\n'
 		)
-		expect(yaml.trimEnd()).toMatch(/# \+30 min\n[\s\S]*brightness: 100\n[\s\S]*temperature: 5000K$/)
+		expect(yaml.trimEnd()).toMatch(/# \+30min\n[\s\S]*brightness: 100\n[\s\S]*temperature: 5000K$/)
 	})
 
 	test('evening preset is one automation per minute, gated on the light being on', () => {
@@ -35,13 +35,15 @@ describe('buildYaml', () => {
 		expect(yaml.trimEnd()).toMatch(/at: 23:00\n[\s\S]*brightness: 15\n[\s\S]*spectrumRGB: FF0000$/)
 	})
 
-	test('steps spread evenly over the range, at most one per minute', () => {
+	test('steps spread evenly over the range, at most one per second', () => {
 		const wakeup = PRESETS[1].create()
 		const delays = (steps: number) => {
 			const a = { ...wakeup, steps, omitRedundant: false }
-			return buildYaml(a, generateSteps(a)).yaml.match(/for: \d+min/g)
+			return buildYaml(a, generateSteps(a)).yaml.match(/for: \S+/g)
 		}
-		expect(delays(4)).toEqual(['for: 8min', 'for: 7min', 'for: 8min', 'for: 7min'])
-		expect(delays(1000)).toHaveLength(30)
+		expect(delays(4)).toEqual(Array(4).fill('for: 7min30sec'))
+		expect(delays(5000)).toHaveLength(1800)
+		const evening = { ...PRESETS[0].create(), steps: 720 }
+		expect(buildYaml(evening, generateSteps(evening)).yaml).toContain('        at: 17:00:30\n')
 	})
 })

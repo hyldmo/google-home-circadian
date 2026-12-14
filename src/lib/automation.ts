@@ -31,7 +31,8 @@ export type StepColor =
 
 export interface Step {
 	time: string
-	offset: number
+	/** Seconds after the start. */
+	seconds: number
 	brightness: number
 	previewHex: string
 	color: StepColor
@@ -55,6 +56,20 @@ export function formatTime(minutes: number): string {
 export function durationMinutes(start: string, end: string): number {
 	const diff = toMinutes(end) - toMinutes(start)
 	return diff <= 0 ? diff + 1440 : diff
+}
+
+/** Clock time from seconds after midnight. Seconds are only written when not zero. */
+export function formatClock(totalSeconds: number): string {
+	const s = ((Math.round(totalSeconds) % 86400) + 86400) % 86400
+	const sec = s % 60
+	return `${formatTime(Math.floor(s / 60))}${sec ? `:${String(sec).padStart(2, '0')}` : ''}`
+}
+
+/** Google Home duration, e.g. `30sec`, `1min`, `1min30sec`. */
+export function formatSpan(seconds: number): string {
+	const m = Math.floor(seconds / 60)
+	const s = seconds % 60
+	return `${m || !s ? `${m}min` : ''}${s ? `${s}sec` : ''}`
 }
 
 export const formatDuration = (minutes: number) => `${Math.floor(minutes / 60)}h ${minutes % 60}m`
@@ -115,7 +130,8 @@ function curveBrightness(curve: Curve, from: number, to: number, t: number): num
 	return lerp(from, to, t)
 }
 
-function stepAt(frames: PlacedKeyframe[], offset: number, startMinutes: number, curve: Curve): Step {
+function stepAt(frames: PlacedKeyframe[], seconds: number, startMinutes: number, curve: Curve): Step {
+	const offset = seconds / 60
 	const next = frames.findIndex(k => k.offset >= offset)
 	const last = frames[frames.length - 1]
 	const left = next === -1 ? last : frames[Math.max(0, next - 1)]
@@ -136,27 +152,27 @@ function stepAt(frames: PlacedKeyframe[], offset: number, startMinutes: number, 
 	else color = frameColor(left)
 
 	return {
-		time: formatTime(startMinutes + offset),
-		offset,
+		time: formatClock(startMinutes * 60 + seconds),
+		seconds,
 		brightness: clamp(Math.round(curveBrightness(curve, left.brightness, right.brightness, t)), 1, 100),
 		previewHex,
 		color
 	}
 }
 
-/** Schedules run at minute resolution, so a range of N minutes fits at most N steps. */
-export const maxSteps = (a: Pick<Automation, 'startTime' | 'endTime'>) => durationMinutes(a.startTime, a.endTime)
+/** Google Home times and delays go down to the second, so a range fits one step per second. */
+export const maxSteps = (a: Pick<Automation, 'startTime' | 'endTime'>) => durationMinutes(a.startTime, a.endTime) * 60
 export const stepCount = (a: Automation) => clamp(Math.round(a.steps), 1, maxSteps(a))
 
 export function generateSteps(a: Automation): Step[] {
 	const frames = placeKeyframes(a.keyframes, a.startTime)
 	if (!frames.length) return []
-	const total = durationMinutes(a.startTime, a.endTime)
+	const total = maxSteps(a)
 	const count = stepCount(a)
-	// count <= total keeps every rounded offset on its own minute.
+	// count <= total seconds keeps every rounded step on its own second.
 	const offsets = Array.from({ length: count + 1 }, (_, i) => Math.round((i * total) / count))
 	const start = toMinutes(a.startTime)
-	return offsets.map(offset => stepAt(frames, offset, start, a.curve))
+	return offsets.map(seconds => stepAt(frames, seconds, start, a.curve))
 }
 
 /** Picks a time in the widest gap between keyframes and blends its neighbours. */
@@ -281,8 +297,12 @@ export function buildYaml(a: Automation, steps: Step[]): { yaml: string; count: 
 		out.push('  actions:')
 		kept.forEach((c, i) => {
 			if (i > 0)
-				out.push('    - type: time.delay', `      for: ${c.step.offset - kept[i - 1].step.offset}min`, '')
-			out.push(`    # +${c.step.offset} min`, ...commands(c, device, '    '), '')
+				out.push(
+					'    - type: time.delay',
+					`      for: ${formatSpan(c.step.seconds - kept[i - 1].step.seconds)}`,
+					''
+				)
+			out.push(`    # +${formatSpan(c.step.seconds)}`, ...commands(c, device, '    '), '')
 		})
 	} else {
 		for (const c of kept) {

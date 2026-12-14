@@ -76,6 +76,9 @@ export const SettingsCard: FC<SettingsCardProps> = ({ automation: a, update, sho
 	const max = maxSteps(a)
 	const count = stepCount(a)
 	const isCustom = !STEP_OPTIONS.includes(count)
+	// max is in seconds; show the step length in seconds below one minute.
+	const [perStep, perStepUnit] = max / count < 60 ? [max / count, 'sec'] : [max / count / 60, 'min']
+	const rangeLimit = `A ${max / 60}-minute range fits at most ${max} steps (one per second).`
 
 	const format = FORMATS.find(f => f.value === a.format) ?? FORMATS[0]
 
@@ -157,8 +160,8 @@ export const SettingsCard: FC<SettingsCardProps> = ({ automation: a, update, sho
 							Steps
 						</span>
 						<span className="font-mono text-[11px] text-slate-500">
-							{Number.isInteger(max / count) ? '' : '≈ '}
-							{Number((max / count).toFixed(1))} min each
+							{Number.isInteger(perStep) ? '' : '≈ '}
+							{Number(perStep.toFixed(1))} {perStepUnit} each
 						</span>
 					</div>
 					<div className="grid grid-cols-6 gap-1.5">
@@ -167,7 +170,7 @@ export const SettingsCard: FC<SettingsCardProps> = ({ automation: a, update, sho
 								key={n}
 								type="button"
 								disabled={n > max}
-								title={n > max ? `A ${max}-minute range fits at most ${max} steps` : undefined}
+								title={n > max ? rangeLimit : undefined}
 								aria-pressed={count === n}
 								onClick={() => update({ steps: n })}
 								className={cn(pill(count === n), 'disabled:cursor-not-allowed disabled:opacity-40')}
@@ -185,8 +188,7 @@ export const SettingsCard: FC<SettingsCardProps> = ({ automation: a, update, sho
 							onCommit={v => {
 								const n = Math.round(Number(v))
 								if (!(n >= 1)) return
-								if (n > max)
-									showToast(`A ${max}-minute range fits at most ${max} steps (one per minute).`)
+								if (n > max) showToast(rangeLimit)
 								update({ steps: Math.min(n, max) })
 							}}
 							className={cn(
