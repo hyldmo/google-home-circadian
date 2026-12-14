@@ -1,0 +1,52 @@
+{
+  "name": "google-home-circadian",
+  "description": "Generate smooth, minute-by-minute Google Home Script Editor light automations from color and brightness keyframes",
+  "repository": "https://github.com/hyldmo/google-home-circadian",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "packageManager": "yarn@4.12.0",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "build:pages": "VITE_BASE=/google-home-circadian/ vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check .",
+    "fix": "biome check --write .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "check": "yarn lint && yarn typecheck && yarn test"
+  },
+  "keywords": [
+    "google home",
+    "script editor",
+    "automation",
+    "circadian",
+    "lighting",
+    "yaml"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "clsx": "^2.1.1",
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4",
+    "tailwind-merge": "^3.4.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.5.12",
+    "@tailwindcss/vite": "^4.1.18",
+    "@testing-library/dom": "^10.4.1",
+    "@testing-library/jest-dom": "^6.6.3",
+    "@testing-library/react": "^16.1.0",
+    "@types/node": "^25.2.1",
+    "@types/react": "^19.2.10",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^5.0.0",
+    "jsdom": "^26.0.0",
+    "tailwindcss": "^4.1.18",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.1",
+    "vitest": "^4.0.18"
+  }
+}

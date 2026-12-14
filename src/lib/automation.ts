@@ -1,0 +1,292 @@
+import { type Keyframe, keyframeRgb, lerp, type NamedColor, rgbToHex } from './color'
+
+export const WEEKDAYS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'] as const
+export type Weekday = (typeof WEEKDAYS)[number]
+export const INTERVALS = [1, 2, 5, 10, 15, 30]
+
+export type Curve = 'linear' | 'ease-in-out' | 'exponential'
+/** `schedule`: one automation per step, each with its own time.schedule starter. `sequence`: one starter, then time.delay between steps. */
+export type YamlFormat = 'schedule' | 'sequence'
+
+export interface Automation {
+	name: string
+	description: string
+	device: string
+	startTime: string
+	endTime: string
+	interval: number
+	curve: Curve
+	weekdays: Weekday[]
+	onlyWhenOn: boolean
+	omitRedundant: boolean
+	format: YamlFormat
+	keyframes: Keyframe[]
+}
+
+export type StepColor =
+	| { type: 'kelvin'; value: number }
+	| { type: 'hex'; value: string }
+	| { type: 'named'; value: NamedColor }
+
+export interface Step {
+	time: string
+	offset: number
+	brightness: number
+	previewHex: string
+	color: StepColor
+}
+
+type PlacedKeyframe = Keyframe & { offset: number }
+
+const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n))
+
+export function toMinutes(time: string): number {
+	const [h = 0, m = 0] = time.split(':').map(n => Number.parseInt(n, 10) || 0)
+	return (((h * 60 + m) % 1440) + 1440) % 1440
+}
+
+export function formatTime(minutes: number): string {
+	const wrapped = ((Math.round(minutes) % 1440) + 1440) % 1440
+	return `${String(Math.floor(wrapped / 60)).padStart(2, '0')}:${String(wrapped % 60).padStart(2, '0')}`
+}
+
+/** Minutes from start to end. Wraps past midnight; equal times mean a full day. */
+export function durationMinutes(start: string, end: string): number {
+	const diff = toMinutes(end) - toMinutes(start)
+	return diff <= 0 ? diff + 1440 : diff
+}
+
+export const formatDuration = (minutes: number) => `${Math.floor(minutes / 60)}h ${minutes % 60}m`
+
+function offsetFrom(time: string, startMinutes: number): number {
+	const diff = toMinutes(time) - startMinutes
+	return diff < 0 ? diff + 1440 : diff
+}
+
+export function placeKeyframes(keyframes: Keyframe[], startTime: string): PlacedKeyframe[] {
+	const start = toMinutes(startTime)
+	return keyframes.map(k => ({ ...k, offset: offsetFrom(k.time, start) })).sort((a, b) => a.offset - b.offset)
+}
+
+export function weekdaySummary(days: Weekday[]): string {
+	if (days.length === 7) return 'Every day'
+	const joined = days.join(',')
+	if (joined === 'MON,TUE,WED,THU,FRI') return 'Mon–Fri'
+	if (joined === 'SAT,SUN') return 'Sat–Sun'
+	return days.join(', ')
+}
+
+export function colorLabel(color: StepColor): string {
+	if (color.type === 'kelvin') return `${color.value}K`
+	if (color.type === 'hex') return `#${color.value}`
+	return color.value
+}
+
+/** Moves the first and last keyframes onto the new range and scales the ones between proportionally. */
+export function rescaleKeyframes(
+	keyframes: Keyframe[],
+	from: { start: string; end: string },
+	to: { start: string; end: string }
+): Keyframe[] {
+	const oldDuration = Math.max(1, durationMinutes(from.start, from.end))
+	const newStart = toMinutes(to.start)
+	const newDuration = Math.max(1, durationMinutes(to.start, to.end))
+	const placed = placeKeyframes(keyframes, from.start)
+	return placed.map(({ offset, ...k }, i) => {
+		if (i === 0) return { ...k, time: to.start }
+		if (i === placed.length - 1) return { ...k, time: to.end }
+		return { ...k, time: formatTime(newStart + Math.round(clamp(offset / oldDuration, 0, 1) * newDuration)) }
+	})
+}
+
+function frameColor(k: Keyframe): StepColor {
+	if (k.mode === 'kelvin') return { type: 'kelvin', value: Math.round(k.kelvin) }
+	if (k.mode === 'hex') return { type: 'hex', value: rgbToHex(keyframeRgb(k)).slice(1) }
+	return { type: 'named', value: k.name }
+}
+
+function curveBrightness(curve: Curve, from: number, to: number, t: number): number {
+	if (curve === 'ease-in-out') return lerp(from, to, 0.5 - 0.5 * Math.cos(Math.PI * t))
+	if (curve === 'exponential') {
+		const b1 = Math.max(1, from)
+		return b1 * (Math.max(1, to) / b1) ** t
+	}
+	return lerp(from, to, t)
+}
+
+function stepAt(frames: PlacedKeyframe[], offset: number, startMinutes: number, curve: Curve): Step {
+	const next = frames.findIndex(k => k.offset >= offset)
+	const last = frames[frames.length - 1]
+	const left = next === -1 ? last : frames[Math.max(0, next - 1)]
+	const right = next === -1 ? last : frames[next]
+	const span = right.offset - left.offset
+	const t = span <= 0 ? 0 : clamp((offset - left.offset) / span, 0, 1)
+
+	const l = keyframeRgb(left)
+	const r = keyframeRgb(right)
+	const previewHex = rgbToHex({ r: lerp(l.r, r.r, t), g: lerp(l.g, r.g, t), b: lerp(l.b, r.b, t) })
+
+	let color: StepColor
+	if (offset === right.offset) color = frameColor(right)
+	else if (left.mode === 'kelvin' && right.mode === 'kelvin')
+		color = { type: 'kelvin', value: Math.round(lerp(left.kelvin, right.kelvin, t)) }
+	// Kelvin↔hex and hex↔hex blend through RGB; named colors can't blend, so hold the previous color.
+	else if (left.mode !== 'named' && right.mode !== 'named') color = { type: 'hex', value: previewHex.slice(1) }
+	else color = frameColor(left)
+
+	return {
+		time: formatTime(startMinutes + offset),
+		offset,
+		brightness: clamp(Math.round(curveBrightness(curve, left.brightness, right.brightness, t)), 1, 100),
+		previewHex,
+		color
+	}
+}
+
+export function generateSteps(a: Automation): Step[] {
+	const frames = placeKeyframes(a.keyframes, a.startTime)
+	if (!frames.length) return []
+	const total = durationMinutes(a.startTime, a.endTime)
+	const interval = Math.max(1, a.interval)
+	const offsets: number[] = []
+	for (let o = 0; o <= total; o += interval) offsets.push(o)
+	if (offsets[offsets.length - 1] !== total) offsets.push(total)
+	const start = toMinutes(a.startTime)
+	return offsets.map(offset => stepAt(frames, offset, start, a.curve))
+}
+
+/** Picks a time in the widest gap between keyframes and blends its neighbours. */
+export function midpointKeyframe(a: Automation, id: string): Keyframe {
+	const start = toMinutes(a.startTime)
+	const total = durationMinutes(a.startTime, a.endTime)
+	const frames = placeKeyframes(a.keyframes, a.startTime)
+	let [left, right] = [frames[0], frames[frames.length - 1]]
+	let mid = Math.round(total / 2)
+	let widest = -1
+	for (let i = 0; i < frames.length - 1; i++) {
+		const gap = frames[i + 1].offset - frames[i].offset
+		if (gap > widest) {
+			widest = gap
+			mid = frames[i].offset + Math.round(gap / 2)
+			;[left, right] = [frames[i], frames[i + 1]]
+		}
+	}
+	const l = keyframeRgb(left)
+	const r = keyframeRgb(right)
+	return {
+		id,
+		time: formatTime(start + clamp(mid, 1, Math.max(1, total - 1))),
+		mode: left.mode === 'kelvin' && right.mode === 'kelvin' ? 'kelvin' : 'hex',
+		kelvin: Math.round((left.kelvin + right.kelvin) / 2),
+		hex: rgbToHex({ r: (l.r + r.r) / 2, g: (l.g + r.g) / 2, b: (l.b + r.b) / 2 }),
+		name: 'warm white',
+		brightness: Math.round((left.brightness + right.brightness) / 2)
+	}
+}
+
+/** Keeps an intermediate keyframe strictly between start and end. */
+export function clampKeyframeTime(a: Automation, time: string): { time: string; clamped: boolean } {
+	const start = toMinutes(a.startTime)
+	const max = Math.max(1, durationMinutes(a.startTime, a.endTime) - 1)
+	const offset = offsetFrom(time, start)
+	if (offset >= 1 && offset <= max) return { time, clamped: false }
+	return { time: formatTime(start + clamp(offset, 1, max)), clamped: true }
+}
+
+// Quote only values that would otherwise break YAML (e.g. "Bedroom: main").
+const yamlString = (s: string) => (/^[\s\-?:,[\]{}#&*!|>'"%@`]|: | #|\s$/.test(s) ? JSON.stringify(s) : s)
+
+interface Change {
+	step: Step
+	color: boolean
+	brightness: boolean
+}
+
+function changes(steps: Step[], omitRedundant: boolean): Change[] {
+	const kept: Change[] = []
+	let prevColor = ''
+	let prevBrightness = -1
+	for (const step of steps) {
+		const key = `${step.color.type}:${step.color.value}`
+		const first = kept.length === 0
+		const color = first || !omitRedundant || key !== prevColor
+		const brightness = first || !omitRedundant || step.brightness !== prevBrightness
+		if (!(color || brightness)) continue
+		prevColor = key
+		prevBrightness = step.brightness
+		kept.push({ step, color, brightness })
+	}
+	return kept
+}
+
+function colorLine({ type, value }: StepColor): string {
+	if (type === 'kelvin') return `temperature: ${value}K`
+	if (type === 'hex') return `spectrumRGB: ${value}`
+	return `name: ${value}`
+}
+
+// Brightness goes first: on a light that is off, it turns the light on at the target level instead of the last one.
+function commands(c: Change, device: string, pad: string): string[] {
+	const lines: string[] = []
+	if (c.brightness)
+		lines.push(
+			`${pad}- type: device.command.BrightnessAbsolute`,
+			`${pad}  devices: ${device}`,
+			`${pad}  brightness: ${c.step.brightness}`
+		)
+	if (c.color)
+		lines.push(
+			`${pad}- type: device.command.ColorAbsolute`,
+			`${pad}  devices: ${device}`,
+			`${pad}  color:`,
+			`${pad}    ${colorLine(c.step.color)}`
+		)
+	return lines
+}
+
+function starterLines(time: string, weekdays: Weekday[], pad: string): string[] {
+	const lines = [`${pad}- type: time.schedule`, `${pad}  at: ${time}`]
+	if (weekdays.length) lines.push(`${pad}  weekdays:`, ...weekdays.map(d => `${pad}    - ${d}`))
+	return lines
+}
+
+const conditionLines = (device: string, pad: string) => [
+	`${pad}condition:`,
+	`${pad}  type: device.state.OnOff`,
+	`${pad}  device: ${device}`,
+	`${pad}  state: on`,
+	`${pad}  is: true`
+]
+
+export function buildYaml(a: Automation, steps: Step[]): { yaml: string; count: number } {
+	const device = yamlString(a.device.trim() || 'Ceiling Light - Bedroom')
+	// All 7 days is the default, so the list is left out.
+	const weekdays = a.weekdays.length < 7 ? a.weekdays : []
+	const kept = changes(steps, a.omitRedundant)
+	const out = [
+		'metadata:',
+		`  name: ${yamlString(a.name.trim() || 'Smooth light automation')}`,
+		`  description: ${yamlString(a.description.trim() || 'Smooth lighting automation')}`,
+		'',
+		'automations:'
+	]
+
+	if (a.format === 'sequence' && kept.length) {
+		out.push('  starters:', ...starterLines(kept[0].step.time, weekdays, '    '), '')
+		if (a.onlyWhenOn) out.push(...conditionLines(device, '  '), '')
+		out.push('  actions:')
+		kept.forEach((c, i) => {
+			if (i > 0)
+				out.push('    - type: time.delay', `      for: ${c.step.offset - kept[i - 1].step.offset}min`, '')
+			out.push(`    # +${c.step.offset} min`, ...commands(c, device, '    '), '')
+		})
+	} else {
+		for (const c of kept) {
+			out.push('  - starters:', ...starterLines(c.step.time, weekdays, '      '))
+			if (a.onlyWhenOn) out.push(...conditionLines(device, '    '))
+			out.push('    actions:', ...commands(c, device, '      '), '')
+		}
+	}
+
+	return { yaml: `${out.join('\n').trimEnd()}\n`, count: kept.length }
+}
