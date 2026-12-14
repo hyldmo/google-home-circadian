@@ -12,6 +12,7 @@ Build smooth light automations for the [Google Home Script Editor](https://home.
 - **YAML format:**
   - _One automation per step:_ each step has its own `time.schedule` starter. The optional `device.state.OnOff` condition is checked at every step.
   - _Single run with delays:_ one starter, then `time.delay` between steps.
+- **Import:** each script keeps its full settings as JSON in a comment at the top (`# google-home-circadian: {...}`). Paste the script or choose its file under **Import** to edit it again.
 - Weekday filter, skip-unchanged-steps (compact YAML), live preview with playback, copy and download.
 
 ## Use it

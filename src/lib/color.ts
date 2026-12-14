@@ -11,7 +11,8 @@ export const NAMED_COLORS = {
 	purple: '#8B5CF6'
 }
 export type NamedColor = keyof typeof NAMED_COLORS
-export const isNamedColor = (v: string): v is NamedColor => v in NAMED_COLORS
+// hasOwn, not `in`: imported names like "constructor" must not pass.
+export const isNamedColor = (v: string): v is NamedColor => Object.hasOwn(NAMED_COLORS, v)
 export const NAMED_COLOR_LIST = Object.keys(NAMED_COLORS).filter(isNamedColor)
 
 export type ColorMode = 'kelvin' | 'hex' | 'named'

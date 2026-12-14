@@ -4,9 +4,14 @@ export const WEEKDAYS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'] as con
 export type Weekday = (typeof WEEKDAYS)[number]
 export const STEP_OPTIONS = [10, 30, 60, 120, 360]
 
-export type Curve = 'linear' | 'ease-in-out' | 'exponential'
+export const CURVES = ['linear', 'ease-in-out', 'exponential'] as const
+export type Curve = (typeof CURVES)[number]
 /** `schedule`: one automation per step, each with its own time.schedule starter. `sequence`: one starter, then time.delay between steps. */
-export type YamlFormat = 'schedule' | 'sequence'
+export const YAML_FORMATS = ['schedule', 'sequence'] as const
+export type YamlFormat = (typeof YAML_FORMATS)[number]
+
+/** Comment that carries the full settings as JSON, so a script can be imported again. */
+export const SETTINGS_MARKER = '# google-home-circadian: '
 
 export interface Automation {
 	name: string
@@ -284,6 +289,9 @@ export function buildYaml(a: Automation, steps: Step[]): { yaml: string; count: 
 	const weekdays = a.weekdays.length < 7 ? a.weekdays : []
 	const kept = changes(steps, a.omitRedundant)
 	const out = [
+		'# Made with https://hyldmo.github.io/google-home-circadian/ - use Import there to edit this script.',
+		`${SETTINGS_MARKER}${JSON.stringify({ v: 1, ...a, keyframes: a.keyframes.map(k => ({ ...k, id: undefined })) })}`,
+		'',
 		'metadata:',
 		`  name: ${yamlString(a.name.trim() || 'Smooth light automation')}`,
 		`  description: ${yamlString(a.description.trim() || 'Smooth lighting automation')}`,

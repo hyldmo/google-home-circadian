@@ -1,7 +1,8 @@
 import { type FC, useEffect, useMemo, useState } from 'react'
 import { type Automation, buildYaml, generateSteps, weekdaySummary } from '~/lib/automation'
 import { cn } from '~/lib/cn'
-import { PRESETS, type Preset } from '~/presets'
+import { parseSettings } from '~/lib/settings'
+import { newKeyframeId, PRESETS, type Preset } from '~/presets'
 import { KeyframesCard } from './KeyframesCard'
 import { PreviewCard } from './PreviewCard'
 import { SettingsCard } from './SettingsCard'
@@ -23,8 +24,9 @@ const useToast = () => {
 }
 
 const App: FC = () => {
-	const [presetId, setPresetId] = useState<Preset['id']>(PRESETS[0].id)
-	// Bumped on every preset load so the preview remounts at step 1 with playback stopped.
+	// null after an import: no preset button is active then.
+	const [presetId, setPresetId] = useState<Preset['id'] | null>(PRESETS[0].id)
+	// Bumped on every preset load or import so the preview remounts at step 1 with playback stopped.
 	const [loads, setLoads] = useState(0)
 	const [automation, setAutomation] = useState<Automation>(PRESETS[0].create)
 	const { toast, showToast } = useToast()
@@ -34,11 +36,21 @@ const App: FC = () => {
 	const weekdays = weekdaySummary(automation.weekdays)
 	const update = (patch: Partial<Automation>) => setAutomation(a => ({ ...a, ...patch }))
 
-	const loadPreset = (preset: Preset) => {
-		setPresetId(preset.id)
-		setAutomation(preset.create())
+	const load = (next: Automation, id: Preset['id'] | null, message: string) => {
+		setPresetId(id)
+		setAutomation(next)
 		setLoads(n => n + 1)
-		showToast(`Loaded ${preset.label}`)
+		showToast(message)
+	}
+	const loadPreset = (preset: Preset) => load(preset.create(), preset.id, `Loaded ${preset.label}`)
+	const importYaml = (text: string) => {
+		const imported = parseSettings(text, newKeyframeId)
+		if (!imported) {
+			showToast('No settings found. Only scripts made with this tool can be imported.')
+			return false
+		}
+		load(imported, null, `Imported ${imported.name || 'automation'}`)
+		return true
 	}
 
 	return (
@@ -120,6 +132,7 @@ const App: FC = () => {
 							name={automation.name}
 							weekdays={weekdays}
 							showToast={showToast}
+							onImport={importYaml}
 						/>
 					</div>
 				</div>

@@ -16,3 +16,17 @@ test('preset buttons swap the whole automation', () => {
 	expect(yaml).toHaveTextContent('Smooth Evening Wind-Down')
 	expect(yaml).not.toHaveTextContent('time.delay')
 })
+
+test('importing a generated script restores its settings', () => {
+	render(<App />)
+	fireEvent.click(screen.getByRole('button', { name: 'Sunrise wake-up' }))
+	const wakeup = screen.getByTestId('yaml-output').textContent ?? ''
+	fireEvent.click(screen.getByRole('button', { name: 'Evening wind-down' }))
+
+	fireEvent.click(screen.getByRole('button', { name: 'Import' }))
+	fireEvent.change(screen.getByLabelText(/Paste a script/), { target: { value: wakeup } })
+	fireEvent.click(screen.getByRole('button', { name: 'Import' }))
+
+	expect(screen.getByLabelText('Start time')).toHaveValue('06:30')
+	expect(screen.getByTestId('yaml-output').textContent).toBe(wakeup)
+})
