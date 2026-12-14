@@ -1,5 +1,14 @@
 import type { FC } from 'react'
-import { type Automation, clampKeyframeTime, midpointKeyframe, placeKeyframes } from '~/lib/automation'
+import {
+	type Automation,
+	clampKeyframeTime,
+	colorFromStep,
+	colorLabel,
+	midpointKeyframe,
+	placeKeyframes,
+	type Step,
+	stepAtTime
+} from '~/lib/automation'
 import { cn } from '~/lib/cn'
 import { type ColorMode, isNamedColor, type Keyframe, keyframeHex, NAMED_COLOR_LIST, NAMED_COLORS } from '~/lib/color'
 import { newKeyframeId } from '~/presets'
@@ -15,16 +24,71 @@ const smallInput =
 	'rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-white text-xs focus:border-amber-400 focus:outline-none'
 const rowHeader = 'mb-1 flex justify-between text-[11px] text-slate-400'
 
+const disabledRange = 'w-full disabled:cursor-not-allowed disabled:opacity-40'
+
+const COLOR_LABELS: Record<ColorMode, string> = {
+	kelvin: 'Temperature',
+	hex: 'Hex color',
+	named: 'Named color'
+}
+
+interface ChannelHeaderProps {
+	label: string
+	value: string
+	auto: boolean
+	/** Left out on start and end keyframes, which always pin both values. */
+	onAutoChange?: (auto: boolean) => void
+	valueClass?: string
+}
+
+const ChannelHeader: FC<ChannelHeaderProps> = ({ label, value, auto, onAutoChange, valueClass = 'text-slate-200' }) => (
+	<div className={rowHeader}>
+		{onAutoChange ? (
+			<label
+				title="Uncheck to interpolate this value from the keyframes around it"
+				className="flex cursor-pointer select-none items-center gap-1.5"
+			>
+				<input
+					type="checkbox"
+					aria-label={`Set ${label.toLowerCase()} at this keyframe`}
+					checked={!auto}
+					onChange={e => onAutoChange(!e.target.checked)}
+					className="h-3 w-3 cursor-pointer accent-amber-500"
+				/>
+				{label}
+			</label>
+		) : (
+			<span>{label}</span>
+		)}
+		<span className={cn('font-mono', auto ? 'text-slate-500' : valueClass)}>
+			{auto ? `auto · ${value}` : value}
+		</span>
+	</div>
+)
+
 interface KeyframeRowProps {
 	keyframe: Keyframe
 	anchor: 'START' | 'END' | null
+	/** What the automation has at this keyframe, shown for values on auto. */
+	interpolated: Step
+	onAuto: (channel: 'color' | 'brightness', auto: boolean) => void
 	onChange: (patch: Partial<Keyframe>) => void
 	onTimeCommit: (time: string) => void
 	onDelete: () => void
 }
 
-const KeyframeRow: FC<KeyframeRowProps> = ({ keyframe: k, anchor, onChange, onTimeCommit, onDelete }) => {
-	const swatch = keyframeHex(k)
+const KeyframeRow: FC<KeyframeRowProps> = ({
+	keyframe: k,
+	anchor,
+	interpolated,
+	onAuto,
+	onChange,
+	onTimeCommit,
+	onDelete
+}) => {
+	const swatch = k.autoColor ? interpolated.previewHex : keyframeHex(k)
+	const brightness = k.autoBrightness ? interpolated.brightness : k.brightness
+	const pinnedColor = k.mode === 'kelvin' ? `${k.kelvin}K` : k.mode === 'hex' ? k.hex : k.name
 	return (
 		<div className="rounded-xl border border-slate-800 bg-slate-900/85 p-3.5 transition hover:border-slate-700">
 			<div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -70,7 +134,8 @@ const KeyframeRow: FC<KeyframeRowProps> = ({ keyframe: k, anchor, onChange, onTi
 				<div className="flex items-center gap-2">
 					<select
 						aria-label="Color mode"
-						className={smallInput}
+						disabled={k.autoColor}
+						className={cn(smallInput, 'disabled:opacity-40')}
 						value={k.mode}
 						onChange={e => {
 							const mode = MODES.find(m => m.value === e.target.value)
@@ -108,86 +173,102 @@ const KeyframeRow: FC<KeyframeRowProps> = ({ keyframe: k, anchor, onChange, onTi
 
 			<div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
 				<div>
-					{k.mode === 'kelvin' && (
-						<label>
-							<div className={rowHeader}>
-								<span>Temperature</span>
-								<span className="font-mono text-slate-200">{k.kelvin}K</span>
-							</div>
+					<ChannelHeader
+						label={COLOR_LABELS[k.autoColor ? interpolated.color.type : k.mode]}
+						value={k.autoColor ? colorLabel(interpolated.color) : pinnedColor}
+						auto={k.autoColor}
+						onAutoChange={!anchor || k.autoColor ? auto => onAuto('color', auto) : undefined}
+					/>
+					{k.autoColor &&
+						(interpolated.color.type === 'kelvin' ? (
 							<input
 								type="range"
+								aria-label="Temperature"
+								disabled
+								readOnly
 								min={1800}
 								max={6500}
-								step={50}
-								value={k.kelvin}
-								onChange={e => onChange({ kelvin: Number(e.target.value) })}
-								className="w-full"
+								value={interpolated.color.value}
+								className={disabledRange}
 							/>
-						</label>
-					)}
-					{k.mode === 'hex' && (
-						<>
-							<div className={rowHeader}>
-								<span>Hex color</span>
-								<span className="font-mono text-slate-200">{k.hex}</span>
-							</div>
-							<div className="flex items-center gap-2">
-								<input
-									type="color"
-									aria-label="Pick color"
-									value={k.hex}
-									onChange={e => onChange({ hex: e.target.value.toUpperCase() })}
-									className="h-7 w-9 shrink-0 cursor-pointer"
+						) : (
+							<div className={cn(smallInput, 'flex items-center gap-2 text-slate-400')}>
+								<span
+									className="h-3 w-3 rounded-full"
+									style={{ backgroundColor: interpolated.previewHex }}
 								/>
-								<CommitInput
-									type="text"
-									aria-label="Hex value"
-									value={k.hex}
-									onCommit={v => {
-										const hex = (v.startsWith('#') ? v : `#${v}`).toUpperCase()
-										if (/^#[0-9A-F]{6}$/.test(hex)) onChange({ hex })
-									}}
-									className="rounded-lg border-slate-700 bg-slate-950 px-2.5 py-1 font-mono text-xs"
-								/>
+								{colorLabel(interpolated.color)}
 							</div>
-						</>
+						))}
+					{!k.autoColor && k.mode === 'kelvin' && (
+						<input
+							type="range"
+							aria-label="Temperature"
+							min={1800}
+							max={6500}
+							step={50}
+							value={k.kelvin}
+							onChange={e => onChange({ kelvin: Number(e.target.value) })}
+							className="w-full"
+						/>
 					)}
-					{k.mode === 'named' && (
-						<label>
-							<div className={rowHeader}>
-								<span>Google Home named color</span>
-								<span className="font-mono text-slate-200">{k.name}</span>
-							</div>
-							<select
-								className={cn(smallInput, 'w-full py-1.5')}
-								value={k.name}
-								onChange={e => {
-									if (isNamedColor(e.target.value)) onChange({ name: e.target.value })
+					{!k.autoColor && k.mode === 'hex' && (
+						<div className="flex items-center gap-2">
+							<input
+								type="color"
+								aria-label="Pick color"
+								value={k.hex}
+								onChange={e => onChange({ hex: e.target.value.toUpperCase() })}
+								className="h-7 w-9 shrink-0 cursor-pointer"
+							/>
+							<CommitInput
+								type="text"
+								aria-label="Hex value"
+								value={k.hex}
+								onCommit={v => {
+									const hex = (v.startsWith('#') ? v : `#${v}`).toUpperCase()
+									if (/^#[0-9A-F]{6}$/.test(hex)) onChange({ hex })
 								}}
-							>
-								{NAMED_COLOR_LIST.map(name => (
-									<option key={name} value={name}>
-										{name} ({NAMED_COLORS[name]})
-									</option>
-								))}
-							</select>
-						</label>
+								className="rounded-lg border-slate-700 bg-slate-950 px-2.5 py-1 font-mono text-xs"
+							/>
+						</div>
+					)}
+					{!k.autoColor && k.mode === 'named' && (
+						<select
+							aria-label="Named color"
+							className={cn(smallInput, 'w-full py-1.5')}
+							value={k.name}
+							onChange={e => {
+								if (isNamedColor(e.target.value)) onChange({ name: e.target.value })
+							}}
+						>
+							{NAMED_COLOR_LIST.map(name => (
+								<option key={name} value={name}>
+									{name} ({NAMED_COLORS[name]})
+								</option>
+							))}
+						</select>
 					)}
 				</div>
-				<label>
-					<div className={rowHeader}>
-						<span>Brightness</span>
-						<span className="font-mono text-amber-300">{k.brightness}%</span>
-					</div>
+				<div>
+					<ChannelHeader
+						label="Brightness"
+						value={`${brightness}%`}
+						auto={k.autoBrightness}
+						onAutoChange={!anchor || k.autoBrightness ? auto => onAuto('brightness', auto) : undefined}
+						valueClass="text-amber-300"
+					/>
 					<input
 						type="range"
+						aria-label="Brightness"
 						min={1}
 						max={100}
-						value={k.brightness}
+						disabled={k.autoBrightness}
+						value={brightness}
 						onChange={e => onChange({ brightness: Number(e.target.value) })}
-						className="w-full"
+						className={disabledRange}
 					/>
-				</label>
+				</div>
 			</div>
 		</div>
 	)
@@ -231,6 +312,19 @@ export const KeyframesCard: FC<KeyframesCardProps> = ({ automation: a, setKeyfra
 						key={k.id}
 						keyframe={k}
 						anchor={i === 0 ? 'START' : i === sorted.length - 1 ? 'END' : null}
+						interpolated={stepAtTime(a, k.time)}
+						onAuto={(channel, auto) => {
+							// Turning a value back on starts it where the interpolation had it, so nothing jumps.
+							const step = stepAtTime(a, k.time)
+							if (channel === 'brightness')
+								patch(
+									k.id,
+									auto
+										? { autoBrightness: true }
+										: { autoBrightness: false, brightness: step.brightness }
+								)
+							else patch(k.id, auto ? { autoColor: true } : { autoColor: false, ...colorFromStep(step) })
+						}}
 						onChange={p => patch(k.id, p)}
 						onTimeCommit={value => {
 							const { time, clamped } = clampKeyframeTime(a, value)

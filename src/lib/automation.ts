@@ -135,14 +135,31 @@ function curveBrightness(curve: Curve, from: number, to: number, t: number): num
 	return lerp(from, to, t)
 }
 
-function stepAt(frames: PlacedKeyframe[], seconds: number, startMinutes: number, curve: Curve): Step {
-	const offset = seconds / 60
+/** The pinned keyframes on either side of an offset, and how far between them it is. */
+function bracket(frames: PlacedKeyframe[], offset: number) {
 	const next = frames.findIndex(k => k.offset >= offset)
 	const last = frames[frames.length - 1]
 	const left = next === -1 ? last : frames[Math.max(0, next - 1)]
 	const right = next === -1 ? last : frames[next]
 	const span = right.offset - left.offset
-	const t = span <= 0 ? 0 : clamp((offset - left.offset) / span, 0, 1)
+	return { left, right, t: span <= 0 ? 0 : clamp((offset - left.offset) / span, 0, 1) }
+}
+
+function stepAt(frames: PlacedKeyframe[], seconds: number, startMinutes: number, curve: Curve): Step {
+	const offset = seconds / 60
+	// A keyframe with a channel on auto doesn't pin it, so that channel blends between the keyframes around it.
+	const pinned = (auto: (k: Keyframe) => boolean) => {
+		const kept = frames.filter(k => !auto(k))
+		return kept.length ? kept : frames
+	}
+	const b = bracket(
+		pinned(k => k.autoBrightness),
+		offset
+	)
+	const { left, right, t } = bracket(
+		pinned(k => k.autoColor),
+		offset
+	)
 
 	const l = keyframeRgb(left)
 	const r = keyframeRgb(right)
@@ -159,7 +176,7 @@ function stepAt(frames: PlacedKeyframe[], seconds: number, startMinutes: number,
 	return {
 		time: formatClock(startMinutes * 60 + seconds),
 		seconds,
-		brightness: clamp(Math.round(curveBrightness(curve, left.brightness, right.brightness, t)), 1, 100),
+		brightness: clamp(Math.round(curveBrightness(curve, b.left.brightness, b.right.brightness, b.t)), 1, 100),
 		previewHex,
 		color
 	}
@@ -180,12 +197,28 @@ export function generateSteps(a: Automation): Step[] {
 	return offsets.map(seconds => stepAt(frames, seconds, start, a.curve))
 }
 
-/** Picks a time in the widest gap between keyframes and blends its neighbours. */
+/** The color and brightness the automation has at a clock time, with the current curve and auto settings. */
+export function stepAtTime(a: Automation, time: string): Step {
+	const start = toMinutes(a.startTime)
+	return stepAt(placeKeyframes(a.keyframes, a.startTime), offsetFrom(time, start) * 60, start, a.curve)
+}
+
+/** Keyframe color fields that reproduce a step's color. */
+export function colorFromStep(step: Step): Pick<Keyframe, 'mode' | 'kelvin' | 'hex' | 'name'> {
+	const { color } = step
+	return {
+		mode: color.type,
+		kelvin: color.type === 'kelvin' ? color.value : 2700,
+		hex: color.type === 'hex' ? `#${color.value}` : step.previewHex,
+		name: color.type === 'named' ? color.value : 'warm white'
+	}
+}
+
+/** A keyframe in the widest gap between keyframes, set to the values the automation already has there. */
 export function midpointKeyframe(a: Automation, id: string): Keyframe {
 	const start = toMinutes(a.startTime)
 	const total = durationMinutes(a.startTime, a.endTime)
 	const frames = placeKeyframes(a.keyframes, a.startTime)
-	let [left, right] = [frames[0], frames[frames.length - 1]]
 	let mid = Math.round(total / 2)
 	let widest = -1
 	for (let i = 0; i < frames.length - 1; i++) {
@@ -193,19 +226,17 @@ export function midpointKeyframe(a: Automation, id: string): Keyframe {
 		if (gap > widest) {
 			widest = gap
 			mid = frames[i].offset + Math.round(gap / 2)
-			;[left, right] = [frames[i], frames[i + 1]]
 		}
 	}
-	const l = keyframeRgb(left)
-	const r = keyframeRgb(right)
+	const time = formatTime(start + clamp(mid, 1, Math.max(1, total - 1)))
+	const step = stepAtTime(a, time)
 	return {
 		id,
-		time: formatTime(start + clamp(mid, 1, Math.max(1, total - 1))),
-		mode: left.mode === 'kelvin' && right.mode === 'kelvin' ? 'kelvin' : 'hex',
-		kelvin: Math.round((left.kelvin + right.kelvin) / 2),
-		hex: rgbToHex({ r: (l.r + r.r) / 2, g: (l.g + r.g) / 2, b: (l.b + r.b) / 2 }),
-		name: 'warm white',
-		brightness: Math.round((left.brightness + right.brightness) / 2)
+		time,
+		...colorFromStep(step),
+		brightness: step.brightness,
+		autoColor: false,
+		autoBrightness: false
 	}
 }
 

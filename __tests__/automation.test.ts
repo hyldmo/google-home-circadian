@@ -46,4 +46,17 @@ describe('buildYaml', () => {
 		const evening = { ...PRESETS[0].create(), steps: 720 }
 		expect(buildYaml(evening, generateSteps(evening)).yaml).toContain('        at: 17:00:30\n')
 	})
+
+	test('brightness on auto follows the dimming curve between pinned keyframes', () => {
+		const wakeup = PRESETS[1].create()
+		// Step 15 is 06:45: halfway along the exponential ramp from 1% to 100%, with the 3000K keyframe still pinned.
+		expect(generateSteps(wakeup)[15]).toMatchObject({ brightness: 10, color: { type: 'kelvin', value: 3000 } })
+		const pinned = {
+			...wakeup,
+			keyframes: wakeup.keyframes.map(k =>
+				k.time === '06:45' ? { ...k, autoBrightness: false, brightness: 40 } : k
+			)
+		}
+		expect(generateSteps(pinned)[15].brightness).toBe(40)
+	})
 })

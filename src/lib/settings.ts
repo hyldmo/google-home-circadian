@@ -12,11 +12,13 @@ const inRange = (v: unknown, min: number, max: number): v is number =>
 
 function parseKeyframe(v: unknown, id: string): Keyframe | null {
 	if (!isRecord(v)) return null
-	const { time, mode, kelvin, hex, name, brightness } = v
+	// Scripts exported before auto existed have no flags; they mean pinned.
+	const { time, mode, kelvin, hex, name, brightness, autoColor = false, autoBrightness = false } = v
 	if (!(isTime(time) && oneOf(MODES, mode) && inRange(kelvin, 1000, 40000) && inRange(brightness, 1, 100)))
 		return null
 	if (typeof hex !== 'string' || !/^#[0-9A-F]{6}$/i.test(hex)) return null
 	if (typeof name !== 'string' || !isNamedColor(name)) return null
+	if (typeof autoColor !== 'boolean' || typeof autoBrightness !== 'boolean') return null
 	return {
 		id,
 		time,
@@ -24,7 +26,9 @@ function parseKeyframe(v: unknown, id: string): Keyframe | null {
 		kelvin: Math.round(kelvin),
 		hex: hex.toUpperCase(),
 		name,
-		brightness: Math.round(brightness)
+		brightness: Math.round(brightness),
+		autoColor,
+		autoBrightness
 	}
 }
 

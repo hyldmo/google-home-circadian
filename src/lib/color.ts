@@ -25,6 +25,9 @@ export interface Keyframe {
 	hex: string
 	name: NamedColor
 	brightness: number
+	/** Not pinned here: interpolated from the keyframes around it. */
+	autoColor: boolean
+	autoBrightness: boolean
 }
 
 export interface Rgb {

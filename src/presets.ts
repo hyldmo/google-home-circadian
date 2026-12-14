@@ -4,14 +4,17 @@ import { type Keyframe, kelvinToRgb, type NamedColor, rgbToHex } from '~/lib/col
 let nextId = 0
 export const newKeyframeId = () => `kf-${++nextId}`
 
-const kelvin = (time: string, k: number, brightness: number): Keyframe => ({
+// `auto` leaves brightness to the dimming curve between the keyframes around it.
+const kelvin = (time: string, k: number, brightness: number | 'auto'): Keyframe => ({
 	id: newKeyframeId(),
 	time,
 	mode: 'kelvin',
 	kelvin: k,
 	hex: rgbToHex(kelvinToRgb(k)),
 	name: 'warm white',
-	brightness
+	brightness: brightness === 'auto' ? 50 : brightness,
+	autoColor: false,
+	autoBrightness: brightness === 'auto'
 })
 
 const hex = (time: string, hexColor: string, k: number, name: NamedColor, brightness: number): Keyframe => ({
@@ -21,7 +24,9 @@ const hex = (time: string, hexColor: string, k: number, name: NamedColor, bright
 	kelvin: k,
 	hex: hexColor,
 	name,
-	brightness
+	brightness,
+	autoColor: false,
+	autoBrightness: false
 })
 
 export interface Preset {
@@ -64,18 +69,18 @@ export const PRESETS: Preset[] = [
 			startTime: '06:30',
 			endTime: '07:00',
 			steps: 30,
-			curve: 'linear',
+			curve: 'exponential',
 			weekdays: ['MON', 'TUE', 'WED', 'THU', 'FRI'],
 			onlyWhenOn: false,
 			omitRedundant: true,
 			format: 'sequence',
 			keyframes: [
 				kelvin('06:30', 2200, 1),
-				kelvin('06:35', 2300, 8),
-				kelvin('06:40', 2500, 21),
-				kelvin('06:45', 3000, 40),
-				kelvin('06:50', 3600, 60),
-				kelvin('06:55', 4300, 80),
+				kelvin('06:35', 2300, 'auto'),
+				kelvin('06:40', 2500, 'auto'),
+				kelvin('06:45', 3000, 'auto'),
+				kelvin('06:50', 3600, 'auto'),
+				kelvin('06:55', 4300, 'auto'),
 				kelvin('07:00', 5000, 100)
 			]
 		})
