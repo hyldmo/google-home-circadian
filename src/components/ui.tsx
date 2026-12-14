@@ -43,7 +43,10 @@ export const Card: FC<CardProps> = ({ title, icon, actions, subtitle, children }
 
 interface CommitInputProps {
 	id?: string
-	type: 'time' | 'text'
+	type: 'time' | 'text' | 'number'
+	min?: number
+	max?: number
+	placeholder?: string
 	value: string
 	onCommit: (value: string) => void
 	className?: string

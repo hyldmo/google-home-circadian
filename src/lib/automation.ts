@@ -2,7 +2,7 @@ import { type Keyframe, keyframeRgb, lerp, type NamedColor, rgbToHex } from './c
 
 export const WEEKDAYS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'] as const
 export type Weekday = (typeof WEEKDAYS)[number]
-export const INTERVALS = [1, 2, 5, 10, 15, 30]
+export const STEP_OPTIONS = [10, 30, 60, 120, 360]
 
 export type Curve = 'linear' | 'ease-in-out' | 'exponential'
 /** `schedule`: one automation per step, each with its own time.schedule starter. `sequence`: one starter, then time.delay between steps. */
@@ -14,7 +14,8 @@ export interface Automation {
 	device: string
 	startTime: string
 	endTime: string
-	interval: number
+	/** Changes after the start, spread evenly over the range. */
+	steps: number
 	curve: Curve
 	weekdays: Weekday[]
 	onlyWhenOn: boolean
@@ -143,14 +144,17 @@ function stepAt(frames: PlacedKeyframe[], offset: number, startMinutes: number, 
 	}
 }
 
+/** Schedules run at minute resolution, so a range of N minutes fits at most N steps. */
+export const maxSteps = (a: Pick<Automation, 'startTime' | 'endTime'>) => durationMinutes(a.startTime, a.endTime)
+export const stepCount = (a: Automation) => clamp(Math.round(a.steps), 1, maxSteps(a))
+
 export function generateSteps(a: Automation): Step[] {
 	const frames = placeKeyframes(a.keyframes, a.startTime)
 	if (!frames.length) return []
 	const total = durationMinutes(a.startTime, a.endTime)
-	const interval = Math.max(1, a.interval)
-	const offsets: number[] = []
-	for (let o = 0; o <= total; o += interval) offsets.push(o)
-	if (offsets[offsets.length - 1] !== total) offsets.push(total)
+	const count = stepCount(a)
+	// count <= total keeps every rounded offset on its own minute.
+	const offsets = Array.from({ length: count + 1 }, (_, i) => Math.round((i * total) / count))
 	const start = toMinutes(a.startTime)
 	return offsets.map(offset => stepAt(frames, offset, start, a.curve))
 }

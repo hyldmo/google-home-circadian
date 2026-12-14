@@ -34,4 +34,14 @@ describe('buildYaml', () => {
 		expect(yaml).toContain('        at: 17:00\n')
 		expect(yaml.trimEnd()).toMatch(/at: 23:00\n[\s\S]*brightness: 15\n[\s\S]*spectrumRGB: FF0000$/)
 	})
+
+	test('steps spread evenly over the range, at most one per minute', () => {
+		const wakeup = PRESETS[1].create()
+		const delays = (steps: number) => {
+			const a = { ...wakeup, steps, omitRedundant: false }
+			return buildYaml(a, generateSteps(a)).yaml.match(/for: \d+min/g)
+		}
+		expect(delays(4)).toEqual(['for: 8min', 'for: 7min', 'for: 8min', 'for: 7min'])
+		expect(delays(1000)).toHaveLength(30)
+	})
 })

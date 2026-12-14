@@ -51,7 +51,7 @@ export const YamlCard: FC<YamlCardProps> = ({ yaml, count, name, weekdays, showT
 		>
 			<div className="mb-3 flex flex-wrap items-center gap-2 font-mono text-[11px]">
 				<span className="rounded-md border border-slate-700/60 bg-slate-800/90 px-2 py-0.5 text-sky-300">
-					{count} steps
+					{count} updates
 				</span>
 				<span className="rounded-md border border-slate-700/60 bg-slate-800/90 px-2 py-0.5 text-slate-300">
 					{yaml.split('\n').length.toLocaleString()} lines

@@ -4,8 +4,10 @@ import {
 	type Curve,
 	durationMinutes,
 	formatDuration,
-	INTERVALS,
+	maxSteps,
 	rescaleKeyframes,
+	STEP_OPTIONS,
+	stepCount,
 	WEEKDAYS,
 	type Weekday,
 	weekdaySummary,
@@ -32,6 +34,14 @@ const FORMATS: { value: YamlFormat; label: string; hint: string }[] = [
 		hint: 'One starter, then time.delay between steps. The condition is only checked at the start.'
 	}
 ]
+
+const pill = (active: boolean) =>
+	cn(
+		'rounded-xl border py-2 font-mono font-semibold text-xs transition',
+		active
+			? 'border-amber-400 bg-amber-500 text-slate-950 shadow-amber-500/20 shadow-md'
+			: 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500'
+	)
 
 const DAY_PRESETS: { label: string; days: Weekday[] }[] = [
 	{ label: 'Every day', days: [...WEEKDAYS] },
@@ -62,6 +72,10 @@ export const SettingsCard: FC<SettingsCardProps> = ({ automation: a, update, sho
 		const next = on ? [...a.weekdays, day] : a.weekdays.filter(d => d !== day)
 		update({ weekdays: WEEKDAYS.filter(d => next.includes(d)) })
 	}
+
+	const max = maxSteps(a)
+	const count = stepCount(a)
+	const isCustom = !STEP_OPTIONS.includes(count)
 
 	const format = FORMATS.find(f => f.value === a.format) ?? FORMATS[0]
 
@@ -137,27 +151,51 @@ export const SettingsCard: FC<SettingsCardProps> = ({ automation: a, update, sho
 						onCommit={v => setRange(a.startTime, v)}
 					/>
 				</div>
-				<fieldset className="sm:col-span-6">
-					<legend className={labelClass}>Step interval</legend>
+				<div role="group" aria-labelledby="steps-label" className="sm:col-span-6">
+					<div className="mb-1.5 flex items-center justify-between gap-2">
+						<span id="steps-label" className="font-medium text-slate-400 text-xs">
+							Steps
+						</span>
+						<span className="font-mono text-[11px] text-slate-500">
+							{Number.isInteger(max / count) ? '' : '≈ '}
+							{Number((max / count).toFixed(1))} min each
+						</span>
+					</div>
 					<div className="grid grid-cols-6 gap-1.5">
-						{INTERVALS.map(n => (
+						{STEP_OPTIONS.map(n => (
 							<button
 								key={n}
 								type="button"
-								aria-pressed={a.interval === n}
-								onClick={() => update({ interval: n })}
-								className={cn(
-									'rounded-xl border py-2 font-mono font-semibold text-xs transition',
-									a.interval === n
-										? 'border-amber-400 bg-amber-500 text-slate-950 shadow-amber-500/20 shadow-md'
-										: 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500'
-								)}
+								disabled={n > max}
+								title={n > max ? `A ${max}-minute range fits at most ${max} steps` : undefined}
+								aria-pressed={count === n}
+								onClick={() => update({ steps: n })}
+								className={cn(pill(count === n), 'disabled:cursor-not-allowed disabled:opacity-40')}
 							>
-								{n}m
+								{n}
 							</button>
 						))}
+						<CommitInput
+							type="number"
+							min={1}
+							max={max}
+							placeholder="Custom"
+							aria-label="Custom number of steps"
+							value={isCustom ? String(count) : ''}
+							onCommit={v => {
+								const n = Math.round(Number(v))
+								if (!(n >= 1)) return
+								if (n > max)
+									showToast(`A ${max}-minute range fits at most ${max} steps (one per minute).`)
+								update({ steps: Math.min(n, max) })
+							}}
+							className={cn(
+								pill(isCustom),
+								'px-1 text-center [appearance:textfield] placeholder:text-slate-500 [&::-webkit-inner-spin-button]:appearance-none'
+							)}
+						/>
 					</div>
-				</fieldset>
+				</div>
 			</div>
 
 			<div role="group" aria-labelledby="weekday-label" className="mb-5 border-slate-800/80 border-t pt-4">

@@ -135,7 +135,7 @@ export const PreviewCard: FC<PreviewCardProps> = ({ automation, steps, weekdays 
 					</div>
 					<div className="font-bold font-mono text-2xl text-white tracking-tight">{step.time}</div>
 					<div className="mt-0.5 font-mono text-[11px] text-slate-400">
-						Step {index + 1} of {steps.length}
+						{index === 0 ? 'Start' : `Step ${index} of ${steps.length - 1}`}
 					</div>
 					<div className="mt-2.5 flex flex-wrap items-center justify-center gap-2 font-mono text-xs">
 						<span className="rounded-full border border-white/10 bg-slate-900/85 px-2.5 py-0.5 text-slate-100">
